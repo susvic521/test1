@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>嘉義縣立民和國民中學 - 資訊看板</title>
+  <style>
+    :root {
+      --bg-gradient: linear-gradient(135deg, #0b1f3a 0%, #163a63 100%);
+      --accent-gold: #ffd166;
+      --text-white: #ffffff;
+      --card-bg: rgba(255, 255, 255, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: var(--bg-gradient);
+      color: var(--text-white);
+      font-family: "Noto Sans CJK TC", "Microsoft JhengHei", sans-serif;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      user-select: none;
+    }
+
+    /* 頂部校名與時間列 */
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 2.2vh 4vw;
+      background: rgba(0, 0, 0, 0.28);
+      border-bottom: 3px solid var(--accent-gold);
+    }
+
+    .school-title {
+      font-size: 3vw;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      color: var(--accent-gold);
+      text-shadow: 0 2px 8px rgba(0,0,0,0.4);
+    }
+
+    .clock-box {
+      text-align: right;
+      font-size: 1.8vw;
+      font-weight: 600;
+      color: #e2e8f0;
+      line-height: 1.3;
+    }
+
+    /* 中央主要輪替公告區 */
+    main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4vh 5vw;
+    }
+
+    .board-card {
+      width: 100%;
+      height: 100%;
+      background: var(--card-bg);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3vh 4vw;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    }
+
+    #display-text {
+      font-size: 5.2vw;
+      font-weight: 800;
+      text-align: center;
+      line-height: 1.45;
+      letter-spacing: 0.04em;
+      word-break: break-word;
+      transition: opacity 0.4s ease, transform 0.4s ease;
+    }
+
+    .fade-out {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+
+    /* 底部進度與操作提示 */
+    footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 1.5vh 4vw;
+      background: rgba(0, 0, 0, 0.25);
+      font-size: 1.2vw;
+      color: rgba(255, 255, 255, 0.65);
+    }
+
+    #indicator {
+      font-weight: bold;
+      color: var(--accent-gold);
+    }
+
+    /* 隱藏式快速改字設定視窗 */
+    #editor-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.82);
+      z-index: 999;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .editor-box {
+      background: #1e293b;
+      color: #f8fafc;
+      width: 100%;
+      max-width: 720px;
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+      border: 1px solid #334155;
+    }
+
+    .editor-box h2 {
+      font-size: 24px;
+      margin-bottom: 8px;
+      color: var(--accent-gold);
+    }
+
+    .editor-box p {
+      font-size: 15px;
+      color: #cbd5e1;
+      margin-bottom: 14px;
+    }
+
+    .editor-box textarea {
+      width: 100%;
+      height: 240px;
+      padding: 14px;
+      font-size: 18px;
+      line-height: 1.6;
+      border-radius: 10px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #fff;
+      resize: vertical;
+      margin-bottom: 16px;
+      font-family: inherit;
+    }
+
+    .editor-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .interval-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 16px;
+    }
+
+    .interval-group input {
+      width: 70px;
+      padding: 6px 10px;
+      font-size: 16px;
+      border-radius: 6px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #fff;
+      text-align: center;
+    }
+
+    .btn-group {
+      display: flex;
+      gap: 10px;
+    }
+
+    button {
+      padding: 10px 20px;
+      font-size: 16px;
+      font-weight: bold;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .btn-save {
+      background: #10b981;
+      color: #fff;
+    }
+
+    .btn-cancel {
+      background: #64748b;
+      color: #fff;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="school-title">嘉義縣立民和國民中學</div>
+    <div class="clock-box" id="clock">載入時間中...</div>
+  </header>
+
+  <main>
+    <div class="board-card">
+      <div id="display-text">歡迎蒞臨嘉義縣立民和國民中學</div>
+    </div>
+  </main>
+
+  <footer>
+    <div id="indicator">第 1 / 1 則</div>
+    <div>提示：畫面連點兩下或按 E 鍵可快速修改公告文字</div>
+  </footer>
+
+  <!-- 快速編輯面板 -->
+  <div id="editor-modal">
+    <div class="editor-box">
+      <h2>快速修改輪替文字</h2>
+      <p>請在下方輸入要輪替的公告內容，<strong>「每一行」代表一則輪替畫面</strong>：</p>
+      <textarea id="msg-input" placeholder="請輸入公告文字，一行一則..."></textarea>
+      <div class="editor-row">
+        <div class="interval-group">
+          <label for="sec-input">每則顯示秒數：</label>
+          <input type="number" id="sec-input" min="2" max="60" value="5" /> 秒
+        </div>
+        <div class="btn-group">
+          <button class="btn-cancel" onclick="closeEditor()">取消</button>
+          <button class="btn-save" onclick="saveSettings()">儲存並立即更新</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 預設公告內容（首次開啟時顯示）
+    const DEFAULT_MESSAGES = [
+      "歡迎蒞臨 嘉義縣立民和國民中學",
+      "友善校園從你我做起，請保持走廊整潔與安靜",
+      "提醒同學：放學回家請注意交通安全"
+    ];
+    const DEFAULT_SECONDS = 5;
+
+    let messages = [];
+    let intervalSec = DEFAULT_SECONDS;
+    let currentIndex = 0;
+    let timer = null;
+
+    const displayEl = document.getElementById("display-text");
+    const indicatorEl = document.getElementById("indicator");
+    const modalEl = document.getElementById("editor-modal");
+    const msgInputEl = document.getElementById("msg-input");
+    const secInputEl = document.getElementById("sec-input");
+
+    // 讀取已儲存的文字
+    function loadSettings() {
+      const savedMsgs = localStorage.getItem("minhe_tv_messages");
+      const savedSec = localStorage.getItem("minhe_tv_seconds");
+
+      if (savedMsgs) {
+        try {
+          const parsed = JSON.parse(savedMsgs);
+          messages = parsed.length > 0 ? parsed : DEFAULT_MESSAGES;
+        } catch {
+          messages = DEFAULT_MESSAGES;
+        }
+      } else {
+        messages = DEFAULT_MESSAGES;
+      }
+
+      intervalSec = savedSec ? parseInt(savedSec, 10) : DEFAULT_SECONDS;
+      if (isNaN(intervalSec) || intervalSec < 2) intervalSec = DEFAULT_SECONDS;
+    }
+
+    // 顯示下一則文字
+    function showMessage(index) {
+      if (messages.length === 0) return;
+      displayEl.classList.add("fade-out");
+
+      setTimeout(() => {
+        displayEl.textContent = messages[index];
+        indicatorEl.textContent = `第 ${index + 1} / ${messages.length} 則`;
+        displayEl.classList.remove("fade-out");
+      }, 350);
+    }
+
+    // 啟動輪替計時器
+    function startRotation() {
+      if (timer) clearInterval(timer);
+      currentIndex = 0;
+      displayEl.textContent = messages[0];
+      indicatorEl.textContent = `第 1 / ${messages.length} 則`;
+
+      if (messages.length > 1) {
+        timer = setInterval(() => {
+          currentIndex = (currentIndex + 1) % messages.length;
+          showMessage(currentIndex);
+        }, intervalSec * 1000);
+      }
+    }
+
+    // 開啟快速編輯視窗
+    function openEditor() {
+      msgInputEl.value = messages.join("\n");
+      secInputEl.value = intervalSec;
+      modalEl.style.display = "flex";
+    }
+
+    // 關閉編輯視窗
+    function closeEditor() {
+      modalEl.style.display = "none";
+    }
+
+    // 儲存設定並套用
+    function saveSettings() {
+      const lines = msgInputEl.value
+        .split("\n")
+        .map(line => line.trim())
+        .filter(line => line.length > 0);
+
+      if (lines.length === 0) {
+        alert("請至少輸入一行公告文字！");
+        return;
+      }
+
+      const sec = parseInt(secInputEl.value, 10);
+      intervalSec = (!isNaN(sec) && sec >= 2) ? sec : 5;
+      messages = lines;
+
+      localStorage.setItem("minhe_tv_messages", JSON.stringify(messages));
+      localStorage.setItem("minhe_tv_seconds", intervalSec.toString());
+
+      closeEditor();
+      startRotation();
+    }
+
+    // 更新右上角時鐘
+    function updateClock() {
+      const now = new Date();
+      const dateStr = now.toLocaleDateString("zh-TW", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        weekday: "short"
+      });
+      const timeStr = now.toLocaleTimeString("zh-TW", {
+        hour12: false,
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit"
+      });
+      document.getElementById("clock").innerHTML = `${dateStr}<br>${timeStr}`;
+    }
+
+    // 綁定快捷鍵與雙擊開啟編輯
+    document.body.addEventListener("dblclick", (e) => {
+      if (modalEl.style.display !== "flex") openEditor();
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if ((e.key === "e" || e.key === "E") && modalEl.style.display !== "flex") {
+        openEditor();
+      } else if (e.key === "Escape" && modalEl.style.display === "flex") {
+        closeEditor();
+      }
+    });
+
+    // 初始化
+    loadSettings();
+    startRotation();
+    updateClock();
+    setInterval(updateClock, 1000);
+  </script>
+</body>
+</html>
