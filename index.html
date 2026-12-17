@@ -486,8 +486,7 @@
   </div>
 
   <script>
-    // ★ 請填入你的 Google 試算表 CSV 網址（留空則使用本機/預設公告）
-    const GOOGLE_SHEET_CSV_URL = "";
+    const GOOGLE_SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRU5gERWxTRaby1iXrWR7Bds_snbbqAAshfOLM23_rXSBo62TQ8GEg898UGLTASJA3xCg7Trjj46V4M/pub?gid=0&single=true&output=csv";
 
     const FONT_OPTIONS = [
       { label: "思源黑體 / 微軟正黑體（現代清晰）", value: '"Noto Sans CJK TC", "Microsoft JhengHei", sans-serif' },
@@ -912,7 +911,6 @@
       loadLocalSettings();
       const loadedSheet = await loadFromGoogleSheet();
       if (loadedSheet) {
-        // 同步到本機快取，避免離線或暫時連不上時空白
         try {
           localStorage.setItem("minhe_tv_portrait_slides_v2", JSON.stringify(slides));
           localStorage.setItem("minhe_tv_portrait_seconds", intervalSec.toString());
