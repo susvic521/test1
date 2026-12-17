@@ -553,15 +553,15 @@
       return matched ? matched.value : FONT_OPTIONS[0].value;
     }
 
-    function applyBackground(imgData) {
+    function applyBackground(imgData, sourceLabel = "") {
       if (imgData) {
         document.body.style.backgroundImage = `url("${imgData}")`;
         document.body.style.backgroundSize = "cover";
         document.body.style.backgroundPosition = "center";
-        bgStatusTextEl.textContent = "目前使用：自訂背景圖片";
+        bgStatusTextEl.textContent = sourceLabel || "目前使用：自訂背景圖片";
       } else {
         document.body.style.backgroundImage = DEFAULT_BG_CSS;
-        bgStatusTextEl.textContent = "目前使用：預設深藍漸層背景";
+        bgStatusTextEl.textContent = sourceLabel || "目前使用：預設深藍漸層背景";
       }
     }
 
@@ -640,6 +640,15 @@
         const firstSec = parseInt(activeRows[0]["秒數"], 10);
         if (!isNaN(firstSec) && firstSec >= 2) {
           intervalSec = firstSec;
+        }
+
+        // 讀取第一筆有填寫「背景圖」欄位的網址
+        const sheetBgRow = activeRows.find(row => (row["背景圖"] || "").trim().length > 0);
+        if (sheetBgRow) {
+          const sheetBgUrl = sheetBgRow["背景圖"].trim();
+          bgImageData = sheetBgUrl;
+          tempBgImageData = sheetBgUrl;
+          applyBackground(sheetBgUrl, `目前使用：Google 試算表背景圖（${sheetBgUrl}）`);
         }
 
         slides = activeRows.map(row => normalizeSlide({
@@ -812,7 +821,7 @@
       tempBgImageData = bgImageData;
       bgFileInputEl.value = "";
       bgStatusTextEl.textContent = tempBgImageData
-        ? "目前已選取自訂背景圖片（儲存後生效）"
+        ? `目前背景設定：${tempBgImageData.startsWith("data:") ? "已選取自訂背景圖片" : tempBgImageData}`
         : "目前使用：預設深藍漸層背景";
       renderSlideCards();
       modalEl.style.display = "flex";
@@ -914,6 +923,9 @@
         try {
           localStorage.setItem("minhe_tv_portrait_slides_v2", JSON.stringify(slides));
           localStorage.setItem("minhe_tv_portrait_seconds", intervalSec.toString());
+          if (bgImageData) {
+            localStorage.setItem("minhe_tv_portrait_bg_image", bgImageData);
+          }
         } catch (_) {}
       }
       startRotation();
