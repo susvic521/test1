@@ -488,6 +488,9 @@
   <script>
     const GOOGLE_SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRU5gERWxTRaby1iXrWR7Bds_snbbqAAshfOLM23_rXSBo62TQ8GEg898UGLTASJA3xCg7Trjj46V4M/pub?gid=0&single=true&output=csv";
 
+    // 自動重新抓取 Google 試算表的間隔（分鐘）
+    const AUTO_REFRESH_MINUTES = 5;
+
     const FONT_OPTIONS = [
       { label: "思源黑體 / 微軟正黑體（現代清晰）", value: '"Noto Sans CJK TC", "Microsoft JhengHei", sans-serif' },
       { label: "思源宋體 / 新細明體（典雅正式）", value: '"Noto Serif CJK TC", "PMingLiU", serif' },
@@ -534,6 +537,7 @@
     let tempBgImageData = "";
     let currentIndex = 0;
     let timer = null;
+    let refreshTimer = null;
 
     const displayEl = document.getElementById("display-text");
     const indicatorEl = document.getElementById("indicator");
@@ -620,7 +624,7 @@
     }
 
     async function loadFromGoogleSheet() {
-      if (!GOOGLE_SHEET_CSV_URL.trim()) return false;
+      if (!GOOGLE_SHEET_CSV_URL.trim()) return null;
 
       try {
         const sep = GOOGLE_SHEET_CSV_URL.includes("?") ? "&" : "?";
@@ -635,33 +639,28 @@
           return status === "公開" && content.length > 0;
         });
 
-        if (activeRows.length === 0) return false;
+        if (activeRows.length === 0) return null;
 
+        let nextSec = intervalSec;
         const firstSec = parseInt(activeRows[0]["秒數"], 10);
         if (!isNaN(firstSec) && firstSec >= 2) {
-          intervalSec = firstSec;
+          nextSec = firstSec;
         }
 
-        // 讀取第一筆有填寫「背景圖」欄位的網址
-        const sheetBgRow = activeRows.find(row => (row["背景圖"] || "").trim().length > 0);
-        if (sheetBgRow) {
-          const sheetBgUrl = sheetBgRow["背景圖"].trim();
-          bgImageData = sheetBgUrl;
-          tempBgImageData = sheetBgUrl;
-          applyBackground(sheetBgUrl, `目前使用：Google 試算表背景圖（${sheetBgUrl}）`);
-        }
-
-        slides = activeRows.map(row => normalizeSlide({
+        const nextSlides = activeRows.map(row => normalizeSlide({
           text: row["內容"].trim(),
           fontFamily: row["字體"],
           fontSizeVmin: row["字級"],
           textColor: row["顏色"]
         }));
 
-        return true;
+        const sheetBgRow = activeRows.find(row => (row["背景圖"] || "").trim().length > 0);
+        const nextBg = sheetBgRow ? sheetBgRow["背景圖"].trim() : bgImageData;
+
+        return { nextSlides, nextSec, nextBg, hasSheetBg: Boolean(sheetBgRow) };
       } catch (err) {
         console.warn("Google 試算表讀取失敗，改用本機/預設資料：", err);
-        return false;
+        return null;
       }
     }
 
@@ -916,19 +915,51 @@
       }
     });
 
+    async function syncFromSheet({ forceRestart = false } = {}) {
+      const result = await loadFromGoogleSheet();
+      if (!result) return false;
+
+      const { nextSlides, nextSec, nextBg, hasSheetBg } = result;
+      const slidesChanged = JSON.stringify(nextSlides) !== JSON.stringify(slides);
+      const secChanged = nextSec !== intervalSec;
+      const bgChanged = nextBg !== bgImageData;
+
+      slides = nextSlides;
+      intervalSec = nextSec;
+      bgImageData = nextBg;
+      tempBgImageData = nextBg;
+
+      if (hasSheetBg) {
+        applyBackground(nextBg, `目前使用：Google 試算表背景圖（${nextBg}）`);
+      } else if (bgChanged) {
+        applyBackground(nextBg);
+      }
+
+      try {
+        localStorage.setItem("minhe_tv_portrait_slides_v2", JSON.stringify(slides));
+        localStorage.setItem("minhe_tv_portrait_seconds", intervalSec.toString());
+        if (bgImageData) {
+          localStorage.setItem("minhe_tv_portrait_bg_image", bgImageData);
+        }
+      } catch (_) {}
+
+      if (forceRestart || slidesChanged || secChanged) {
+        startRotation();
+      }
+      return true;
+    }
+
     async function initBoard() {
       loadLocalSettings();
-      const loadedSheet = await loadFromGoogleSheet();
-      if (loadedSheet) {
-        try {
-          localStorage.setItem("minhe_tv_portrait_slides_v2", JSON.stringify(slides));
-          localStorage.setItem("minhe_tv_portrait_seconds", intervalSec.toString());
-          if (bgImageData) {
-            localStorage.setItem("minhe_tv_portrait_bg_image", bgImageData);
-          }
-        } catch (_) {}
-      }
       startRotation();
+      await syncFromSheet({ forceRestart: true });
+
+      if (refreshTimer) clearInterval(refreshTimer);
+      refreshTimer = setInterval(() => {
+        if (modalEl.style.display !== "flex") {
+          syncFromSheet({ forceRestart: false });
+        }
+      }, AUTO_REFRESH_MINUTES * 60 * 1000);
     }
 
     initBoard();
