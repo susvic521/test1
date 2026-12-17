@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>嘉義縣立民和國民中學 - 直式資訊看板</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
   <style>
     :root {
       --default-bg: linear-gradient(180deg, #0b1f3a 0%, #163a63 55%, #09172b 100%);
@@ -138,6 +137,27 @@
       color: var(--accent-gold);
     }
 
+    #sync-toast {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      background: rgba(15, 23, 42, 0.92);
+      color: #f8fafc;
+      border: 1px solid rgba(255, 209, 102, 0.6);
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 600;
+      z-index: 1200;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+
+    #sync-toast.show {
+      opacity: 1;
+    }
+
     #editor-modal {
       display: none;
       position: fixed;
@@ -169,6 +189,12 @@
       flex-wrap: wrap;
       gap: 10px;
       margin-bottom: 8px;
+    }
+
+    .header-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
     }
 
     .editor-box h2 {
@@ -390,6 +416,12 @@
       padding: 7px 14px;
     }
 
+    .btn-sync {
+      background: #f59e0b;
+      color: #0f172a;
+      padding: 7px 14px;
+    }
+
     .btn-mini {
       padding: 5px 10px;
       font-size: 13px;
@@ -429,6 +461,7 @@
 </head>
 <body>
   <div id="bg-overlay"></div>
+  <div id="sync-toast">同步中...</div>
 
   <header>
     <div class="school-title">嘉義縣立民和國民中學</div>
@@ -443,7 +476,7 @@
 
   <footer>
     <div id="indicator">第 1 / 3 則</div>
-    <div>連點兩下畫面或按 E 鍵可開啟後台設定</div>
+    <div>連點兩下畫面或按 E 鍵設定 ｜ 按 R 鍵立即更新試算表</div>
   </footer>
 
   <!-- 後台設定視窗 -->
@@ -451,7 +484,10 @@
     <div class="editor-box">
       <div class="editor-header">
         <h2>直式看板內容與外觀設定</h2>
-        <button type="button" class="btn-add" onclick="addSlideCard()">＋ 新增一則公告</button>
+        <div class="header-actions">
+          <button type="button" class="btn-sync" onclick="manualSyncFromSheet()">↻ 立即更新試算表</button>
+          <button type="button" class="btn-add" onclick="addSlideCard()">＋ 新增一則公告</button>
+        </div>
       </div>
       <p class="editor-desc">
         <strong>每一張卡片就是獨立的一則公告</strong>（卡片內可自由換行排版），並可為該則公告單獨指定字體、字體大小與文字顏色：
@@ -487,8 +523,6 @@
 
   <script>
     const GOOGLE_SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRU5gERWxTRaby1iXrWR7Bds_snbbqAAshfOLM23_rXSBo62TQ8GEg898UGLTASJA3xCg7Trjj46V4M/pub?gid=0&single=true&output=csv";
-
-    // 自動重新抓取 Google 試算表的間隔（分鐘）
     const AUTO_REFRESH_MINUTES = 5;
 
     const FONT_OPTIONS = [
@@ -538,6 +572,7 @@
     let currentIndex = 0;
     let timer = null;
     let refreshTimer = null;
+    let toastTimer = null;
 
     const displayEl = document.getElementById("display-text");
     const indicatorEl = document.getElementById("indicator");
@@ -546,6 +581,79 @@
     const secInputEl = document.getElementById("sec-input");
     const bgFileInputEl = document.getElementById("bg-file-input");
     const bgStatusTextEl = document.getElementById("bg-status-text");
+    const syncToastEl = document.getElementById("sync-toast");
+
+    // 內建 CSV 解析器（支援雙引號包覆、逗號與儲存格內換行，免外部套件）
+    function parseCsvObjects(csvText) {
+      const rows = [];
+      let currentRow = [];
+      let currentVal = "";
+      let inQuotes = false;
+      const text = csvText.replace(/^\uFEFF/, "");
+
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        const next = text[i + 1];
+
+        if (inQuotes) {
+          if (ch === '"' && next === '"') {
+            currentVal += '"';
+            i++;
+          } else if (ch === '"') {
+            inQuotes = false;
+          } else {
+            currentVal += ch;
+          }
+        } else {
+          if (ch === '"') {
+            inQuotes = true;
+          } else if (ch === ",") {
+            currentRow.push(currentVal);
+            currentVal = "";
+          } else if (ch === "\r" && next === "\n") {
+            currentRow.push(currentVal);
+            rows.push(currentRow);
+            currentRow = [];
+            currentVal = "";
+            i++;
+          } else if (ch === "\n" || ch === "\r") {
+            currentRow.push(currentVal);
+            rows.push(currentRow);
+            currentRow = [];
+            currentVal = "";
+          } else {
+            currentVal += ch;
+          }
+        }
+      }
+
+      if (currentVal.length > 0 || currentRow.length > 0) {
+        currentRow.push(currentVal);
+        rows.push(currentRow);
+      }
+
+      const nonEmptyRows = rows.filter(r => r.some(cell => (cell || "").trim() !== ""));
+      if (nonEmptyRows.length < 2) return [];
+
+      const headers = nonEmptyRows[0].map(h => (h || "").trim());
+      return nonEmptyRows.slice(1).map(cells => {
+        const obj = {};
+        headers.forEach((h, idx) => {
+          if (h) obj[h] = cells[idx] !== undefined ? cells[idx] : "";
+        });
+        return obj;
+      });
+    }
+
+    function showToast(msg, durationMs = 2200) {
+      if (!syncToastEl) return;
+      syncToastEl.textContent = msg;
+      syncToastEl.classList.add("show");
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        syncToastEl.classList.remove("show");
+      }, durationMs);
+    }
 
     function resolveFont(input) {
       const val = (input || "").trim();
@@ -632,8 +740,8 @@
         if (!res.ok) throw new Error("Network error");
         const csvText = await res.text();
 
-        const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
-        const activeRows = (parsed.data || []).filter(row => {
+        const dataRows = parseCsvObjects(csvText);
+        const activeRows = dataRows.filter(row => {
           const status = (row["狀態"] || "").trim();
           const content = (row["內容"] || "").trim();
           return status === "公開" && content.length > 0;
@@ -679,6 +787,9 @@
 
     function startRotation() {
       if (timer) clearInterval(timer);
+      if (!Array.isArray(slides) || slides.length === 0) {
+        slides = DEFAULT_SLIDES;
+      }
       currentIndex = 0;
       const first = slides[0];
       applySlideStyle(first);
@@ -887,6 +998,8 @@
     }
 
     function updateClock() {
+      const clockEl = document.getElementById("clock");
+      if (!clockEl) return;
       const now = new Date();
       const dateStr = now.toLocaleDateString("zh-TW", {
         year: "numeric",
@@ -900,7 +1013,7 @@
         minute: "2-digit",
         second: "2-digit"
       });
-      document.getElementById("clock").textContent = `${dateStr}  ${timeStr}`;
+      clockEl.textContent = `${dateStr}  ${timeStr}`;
     }
 
     document.body.addEventListener("dblclick", () => {
@@ -910,6 +1023,8 @@
     document.addEventListener("keydown", (e) => {
       if ((e.key === "e" || e.key === "E") && modalEl.style.display !== "flex") {
         openEditor();
+      } else if ((e.key === "r" || e.key === "R") && modalEl.style.display !== "flex") {
+        manualSyncFromSheet();
       } else if (e.key === "Escape" && modalEl.style.display === "flex") {
         closeEditor();
       }
@@ -917,7 +1032,7 @@
 
     async function syncFromSheet({ forceRestart = false } = {}) {
       const result = await loadFromGoogleSheet();
-      if (!result) return false;
+      if (!result) return { ok: false, changed: false };
 
       const { nextSlides, nextSec, nextBg, hasSheetBg } = result;
       const slidesChanged = JSON.stringify(nextSlides) !== JSON.stringify(slides);
@@ -946,13 +1061,32 @@
       if (forceRestart || slidesChanged || secChanged) {
         startRotation();
       }
-      return true;
+      return { ok: true, changed: slidesChanged || secChanged || bgChanged };
     }
 
-    async function initBoard() {
+    async function manualSyncFromSheet() {
+      showToast("正在從 Google 試算表同步...", 5000);
+      const res = await syncFromSheet({ forceRestart: true });
+
+      if (!res.ok) {
+        showToast("同步失敗，請檢查網路或試算表狀態", 3000);
+        return;
+      }
+
+      if (modalEl.style.display === "flex") {
+        draftSlides = slides.map(s => ({ ...s }));
+        secInputEl.value = intervalSec;
+        renderSlideCards();
+      }
+
+      showToast(res.changed ? "已更新為最新試算表內容" : "已是最新內容（完成同步）", 2400);
+    }
+
+    function initBoard() {
       loadLocalSettings();
+      updateClock();
       startRotation();
-      await syncFromSheet({ forceRestart: true });
+      syncFromSheet({ forceRestart: true });
 
       if (refreshTimer) clearInterval(refreshTimer);
       refreshTimer = setInterval(() => {
@@ -963,7 +1097,6 @@
     }
 
     initBoard();
-    updateClock();
     setInterval(updateClock, 1000);
   </script>
 </body>
